@@ -1,0 +1,284 @@
+! A Deque (and the Queue and Stack built on it) copied by intrinsic
+! assignment must not share storage with its source.  Each test writes
+! into the source's storage after the copy, so shared buckets would
+! show up in the copy.
+module Test_DequeCopy
+   use funit
+   use CopyIntegerDeque_mod
+   use CopyIntegerQueue_mod
+   use CopyIntegerStack_mod
+   implicit none
+
+   integer, parameter :: N = 20
+
+contains
+
+   @test
+   subroutine test_deque_copy()
+      type(IntegerDeque), allocatable :: src
+      type(IntegerDeque) :: dst
+      integer :: i
+
+      allocate(src)
+      do i = 1, N
+         call src%push_back(i)
+      end do
+      dst = src
+
+      call src%set(1, -1)
+      @assert_that('copy unaffected by set on source', dst%at(1), is(1))
+      call src%clear()
+      deallocate(src)
+
+      call check_sequence(dst, 1)
+      call dst%push_back(N+1)
+      call dst%pop_front()
+      @assert_that(dst%front(), is(2))
+      @assert_that(dst%back(), is(N+1))
+   end subroutine test_deque_copy
+
+   @test
+   subroutine test_deque_array_copy()
+      type(IntegerDeque), allocatable :: src(:)
+      type(IntegerDeque) :: dst(2)
+      integer :: i
+
+      allocate(src(2))
+      do i = 1, N
+         call src(1)%push_back(i)
+         call src(2)%push_back(N+i)
+      end do
+      dst(1:2) = src
+      do i = 1, N
+         call src(1)%set(i, -i)
+         call src(2)%set(i, -i)
+      end do
+      call src(1)%clear()
+      call src(2)%clear()
+
+      call check_sequence(dst(1), 1)
+      call check_sequence(dst(2), N+1)
+   end subroutine test_deque_array_copy
+
+   ! A wrapped deque (front_ /= 1) copies its logical order.
+   @test
+   subroutine test_wrapped_deque_copy()
+      type(IntegerDeque) :: src, dst
+      integer :: i, cap
+
+      do i = 1, 4
+         call src%push_back(i)
+      end do
+      cap = int(src%capacity())
+      call src%pop_front()
+      call src%pop_front()
+      do i = 5, 4 + (cap - 2)
+         call src%push_back(i)
+      end do
+      @assert_that('no growth while wrapping', int(src%capacity()), is(cap))
+
+      dst = src
+      do i = 1, int(src%size())
+         call src%set(i, -1)
+      end do
+
+      @assert_that(int(dst%size()), is(cap))
+      do i = 1, int(dst%size())
+         @assert_that(dst%at(i), is(i + 2))
+      end do
+   end subroutine test_wrapped_deque_copy
+
+   ! Growing an empty deque after clear() must not lose or reuse buckets.
+   @test
+   subroutine test_reserve_after_clear()
+      type(IntegerDeque) :: d, dst
+      integer :: i, cap
+
+      do i = 1, 4
+         call d%push_back(i)
+      end do
+      cap = int(d%capacity())
+      call d%clear()
+      call d%reserve(2*cap)
+      @assert_that(int(d%capacity()) >= 2*cap, is(true()))
+      do i = 1, 2*cap
+         call d%push_back(i)
+      end do
+      call check_sequence_n(d, 1, 2*cap)
+
+      dst = d
+      call d%set(1, -1)
+      call check_sequence_n(dst, 1, 2*cap)
+   end subroutine test_reserve_after_clear
+
+   ! Popping to empty leaves front_ in mid-array; growth must still work.
+   @test
+   subroutine test_reserve_after_pop_to_empty()
+      type(IntegerDeque) :: d
+      integer :: i, cap
+
+      do i = 1, 3
+         call d%push_back(i)
+      end do
+      cap = int(d%capacity())
+      do i = 1, 3
+         call d%pop_front()
+      end do
+      @assert_that(d%empty(), is(true()))
+      call d%reserve(2*cap)
+      do i = 1, 2*cap
+         call d%push_back(i)
+      end do
+      call check_sequence_n(d, 1, 2*cap)
+   end subroutine test_reserve_after_pop_to_empty
+
+   @test
+   subroutine test_resize_after_clear()
+      type(IntegerDeque) :: d, dst
+      integer :: i, cap, n
+
+      do i = 1, 4
+         call d%push_back(i)
+      end do
+      cap = int(d%capacity())
+      call d%clear()
+      n = 2*cap + 1
+      call d%resize(n, value=5)
+      @assert_that(int(d%size()), is(n))
+      do i = 1, n
+         @assert_that(d%at(i), is(5))
+      end do
+
+      ! Growing again fills only the new tail with the given value.
+      call d%resize(2*n, value=7)
+      @assert_that(int(d%size()), is(2*n))
+      do i = 1, n
+         @assert_that('kept', d%at(i), is(5))
+      end do
+      do i = n + 1, 2*n
+         @assert_that('new tail', d%at(i), is(7))
+      end do
+
+      dst = d
+      do i = 1, 2*n
+         call d%set(i, -1)
+      end do
+      do i = 1, n
+         @assert_that(dst%at(i), is(5))
+      end do
+      do i = n + 1, 2*n
+         @assert_that(dst%at(i), is(7))
+      end do
+   end subroutine test_resize_after_clear
+
+   @test
+   subroutine test_clear_never_allocated()
+      type(IntegerDeque) :: d
+
+      call d%clear()
+      @assert_that(int(d%size()), is(0))
+      @assert_that(d%empty(), is(true()))
+      call d%push_back(1)
+      call d%push_back(2)
+      call check_sequence_n(d, 1, 2)
+   end subroutine test_clear_never_allocated
+
+   ! Elements live in separately allocated buckets, so growth moves the
+   ! bucket handles but not the elements.
+   @test
+   subroutine test_element_address_stable_across_growth()
+      type(IntegerDeque), target :: d
+      integer, pointer :: first, last
+      integer :: i, cap
+
+      do i = 1, 3
+         call d%push_back(i)
+      end do
+      cap = int(d%capacity())
+      first => d%front()
+      last => d%back()
+      do i = 4, 16*cap
+         call d%push_back(i)
+      end do
+      @assert_that('grew', int(d%capacity()) > cap, is(true()))
+      @assertTrue(associated(first, d%of(1)))
+      @assertTrue(associated(last, d%of(3)))
+      @assert_that(first, is(1))
+      @assert_that(last, is(3))
+   end subroutine test_element_address_stable_across_growth
+
+   @test
+   subroutine test_queue_copy()
+      type(IntegerQueue), allocatable :: src
+      type(IntegerQueue) :: dst
+      integer :: i
+
+      allocate(src)
+      do i = 1, N
+         call src%push(i)
+      end do
+      dst = src
+      ! Refill src without growing it, so its back wraps over the
+      ! buckets dst would read if they were shared.
+      do i = 1, N
+         call src%pop()
+      end do
+      do i = 1, N
+         call src%push(-i)
+      end do
+      deallocate(src)
+
+      @assert_that(int(dst%size()), is(N))
+      do i = 1, N
+         @assert_that(dst%front(), is(i))
+         call dst%pop()
+      end do
+      @assert_that(dst%empty(), is(true()))
+   end subroutine test_queue_copy
+
+   @test
+   subroutine test_stack_copy()
+      type(IntegerStack), allocatable :: src
+      type(IntegerStack) :: dst
+      integer :: i
+
+      allocate(src)
+      do i = 1, N
+         call src%push(i)
+      end do
+      dst = src
+      do i = 1, N
+         call src%pop()
+      end do
+      do i = 1, N
+         call src%push(-i)
+      end do
+      deallocate(src)
+
+      @assert_that(int(dst%size()), is(N))
+      do i = N, 1, -1
+         @assert_that(dst%top(), is(i))
+         call dst%pop()
+      end do
+      @assert_that(dst%empty(), is(true()))
+   end subroutine test_stack_copy
+
+   subroutine check_sequence(d, first)
+      type(IntegerDeque), intent(in) :: d
+      integer, intent(in) :: first
+      call check_sequence_n(d, first, N)
+   end subroutine check_sequence
+
+   subroutine check_sequence_n(d, first, n)
+      type(IntegerDeque), target, intent(in) :: d
+      integer, intent(in) :: first
+      integer, intent(in) :: n
+      integer :: i
+
+      @assert_that('size', int(d%size()), is(n))
+      do i = 1, n
+         @assert_that('element', d%at(i), is(first + i - 1))
+      end do
+   end subroutine check_sequence_n
+
+end module Test_DequeCopy

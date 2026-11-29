@@ -1,0 +1,146 @@
+! OrderedMap has no defined assignment of its own; its copies rely on
+! the Map and Vector components copying correctly on every path.
+module Test_OrderedMapCopy
+   use funit
+   use CopyStringIntegerOrderedMap_mod
+   use CopyOrderedMapHolder_mod
+   use CopyInnerMap_mod
+   use CopyMiddleOrderedMap_mod
+   use CopyOuterMap_mod
+   implicit none
+
+   integer, parameter :: N = 20
+
+contains
+
+   @test
+   subroutine test_scalar_assignment()
+      type(StringIntegerOrderedMap), allocatable :: src
+      type(StringIntegerOrderedMap) :: dst
+
+      allocate(src)
+      call fill(src)
+      dst = src
+      call src%clear()
+      deallocate(src)
+      call check(dst)
+   end subroutine test_scalar_assignment
+
+   @test
+   subroutine test_array_section_assignment()
+      type(OMapHolder), allocatable :: src(:)
+      type(OMapHolder) :: dst(1)
+
+      allocate(src(1))
+      call fill(src(1)%m)
+      dst(1:1) = src
+      call src(1)%m%clear()
+      deallocate(src)
+      call check(dst(1)%m)
+   end subroutine test_array_section_assignment
+
+   @test
+   subroutine test_sourced_allocation()
+      type(OMapHolder), allocatable :: src
+      class(OMapHolder), allocatable :: dst
+
+      allocate(src)
+      call fill(src%m)
+      allocate(dst, source=src)
+      call src%m%clear()
+      deallocate(src)
+      call check(dst%m)
+   end subroutine test_sourced_allocation
+
+   ! A Map of OrderedMap of Map copied by sourced allocation; the copy
+   ! is checked and modified at every level after the source is freed.
+   @test
+   subroutine test_nested_maps_sourced_allocation()
+      type(OuterMap), allocatable :: src
+      type(OuterMap), allocatable, target :: dst
+      type(MiddleOrderedMap), pointer :: middle
+      type(InnerMap), pointer :: inner
+      type(MiddleOrderedMap) :: m
+      type(InnerMap) :: im
+      integer :: o, k, i
+
+      allocate(src)
+      do o = 1, 5
+         call m%clear()
+         do k = 1, 4
+            call im%clear()
+            do i = 1, 6
+               call im%insert(i, 100*o + 10*k + i)
+            end do
+            call m%insert(key(k), im)
+         end do
+         call src%insert(o, m)
+      end do
+
+      allocate(dst, source=src)
+      deallocate(src)
+
+      @assert_that('outer verify', dst%verify(), is(true()))
+      do o = 1, 5
+         middle => dst%of(o)
+         @assert_that('middle verify', middle%verify(), is(true()))
+         do k = 1, 4
+            inner => middle%of(key(k))
+            @assert_that('inner verify', inner%verify(), is(true()))
+            do i = 1, 6
+               @assert_that(inner%of(i), is(100*o + 10*k + i))
+            end do
+            call inner%insert(7, -1)
+            i = int(inner%erase(1))
+            @assert_that('inner verify after modify', inner%verify(), is(true()))
+            @assert_that(int(inner%size()), is(6))
+         end do
+         call middle%insert(key(5), im)
+         @assert_that('middle verify after insert', middle%verify(), is(true()))
+      end do
+      call dst%insert(6, m)
+      i = int(dst%erase(1))
+      @assert_that('outer verify after modify', dst%verify(), is(true()))
+      @assert_that(int(dst%size()), is(5))
+   end subroutine test_nested_maps_sourced_allocation
+
+   ! Keys go in out of sorted order, so insertion order and key order differ.
+   subroutine fill(m)
+      type(StringIntegerOrderedMap), intent(inout) :: m
+      integer :: i
+      do i = N, 1, -1
+         call m%insert(key(i), i)
+      end do
+   end subroutine fill
+
+   subroutine check(m)
+      type(StringIntegerOrderedMap), target, intent(inout) :: m
+      type(StringIntegerOrderedMapIterator) :: iter
+      integer :: i
+
+      @assert_that('verify', m%verify(), is(true()))
+      @assert_that('size', int(m%size()), is(N))
+      i = N
+      iter = m%begin()
+      do while (iter /= m%end())
+         @assert_that('insertion order', iter%first() == key(i), is(true()))
+         @assert_that('value', iter%second(), is(i))
+         i = i - 1
+         call iter%next()
+      end do
+      @assert_that('count', i, is(0))
+
+      call m%insert(key(N+1), N+1)
+      @assert_that('verify after insert', m%verify(), is(true()))
+      @assert_that('at', m%at(key(3)), is(3))
+   end subroutine check
+
+   function key(i) result(k)
+      character(:), allocatable :: k
+      integer, intent(in) :: i
+      character(8) :: buf
+      write(buf, '(a,i0)') 'k', i
+      k = trim(buf)
+   end function key
+
+end module Test_OrderedMapCopy

@@ -158,6 +158,36 @@ subroutine swap(m, x)
 end subroutine swap
 ```
 
+Iterators of `m` and `x` are invalidated by `swap` (see
+[Iterator invalidation](#iterator-invalidation)).
+
+### Iterator invalidation
+
+These rules apply to the v2 Map and Set. OrderedMap iterators step
+through a Vector of keys, so they also follow the Vector rules (any
+insert or erase may invalidate them).
+
+- Inserting or erasing elements does not invalidate iterators or
+  pointers to other elements; erasing invalidates only iterators to
+  the erased element.
+- `clear` and assignment to the container invalidate all of its
+  iterators and element pointers.
+- Copying a container does not invalidate the source's iterators, but
+  they do not carry over to the copy: obtain new ones from the copy.
+- `swap`, and moving the container (`move_alloc`, or moving an
+  enclosing object), invalidate its iterators: an iterator belongs to
+  the container object it was obtained from. Element pointers stay
+  valid across `swap` and now refer to elements of the other container.
+- Advancing (`next`, `prev`) or erasing through an iterator whose
+  element is still alive but no longer in the iterator's container
+  (after `swap` or a move, or an iterator of another container) stops
+  with `error stop` and the message "iterator element is not in this
+  container". Using an iterator whose element was erased or cleared is
+  undefined behavior.
+- Advancing from an element with no child on that side searches from
+  the root, so a full traversal costs O(n log n) comparisons. The key
+  comparison must therefore be a consistent strict weak ordering for
+  traversal and erase, not only for lookup.
 
 
 

@@ -447,16 +447,7 @@
          class(__map), intent(out) :: this
          type(__map), target, intent(in) :: x
 
-         integer, save :: depth = 0
-
-         ! Set container assigmnent ovrrides default assignment.
-         ! Correct implementations should do a deep copy here
-!!$         this%tree = x%tree
-
-         depth = depth + 1
          call this%tree%deep_copy(x%tree)
-
-         depth = depth - 1
 
       end subroutine __MANGLE(deep_copy)
       
