@@ -85,6 +85,8 @@
       procedure :: swap => __MANGLE(swap)
 
       procedure, private :: find_node => __MANGLE(find_node)
+      procedure, private :: find_path => __MANGLE(find_path)
+      procedure, private :: path_to_node => __MANGLE(path_to_node)
       procedure, private :: rebalance=> __MANGLE(rebalance)
       procedure, private :: erase_nonleaf => __MANGLE(erase_nonleaf)
       procedure, private :: advpos => __MANGLE(advpos)

@@ -689,8 +689,16 @@
    ! =======================
    subroutine __MANGLE(clear)(this)
       class(__deque), intent(inout) :: this
+#if defined(__T_FREE__)
+      integer(kind=GFTL_SIZE_KIND) :: i, ii
 
-      call this%downsize(this%front_, this%back_)
+      do i = 1, this%size_
+         ii = this%idx(i)
+         __T_FREE__(this%buckets(ii)%ptr%bucket_items%item)
+      end do
+#endif
+
+      this%size_ = 0
       this%front_ = -1
       this%back_ = 0
 
@@ -820,7 +828,8 @@
    subroutine __MANGLE(set_capacity)(this, capacity)
       class(__deque), target, intent(inout) :: this
       integer(kind=GFTL_SIZE_KIND), intent(in) :: capacity  ! capacity must be >=0
-      type(__MANGLE(bucket_ptr)), dimension(:), allocatable :: temp
+      ! TARGET keeps element pointers associated while buckets move.
+      type(__MANGLE(bucket_ptr)), dimension(:), allocatable, target :: temp
 
       integer(kind=GFTL_SIZE_KIND) :: i, ii
       integer(kind=GFTL_SIZE_KIND) :: old_capacity
@@ -835,7 +844,7 @@
             do i = 1, min(old_capacity, capacity)
                ii = this%idx(i)
                ! Rebase front to start of array
-               temp(i)%ptr => this%buckets(ii)%ptr
+               call move_alloc(from=this%buckets(ii)%ptr, to=temp(i)%ptr)
             end do
             ! Deallocations
             ! Free up excess buckets, if any
@@ -850,17 +859,13 @@
                this%back_ = this%size_
             end if
          endif
-         ! Must still allocate any new buckets
-         do i = old_capacity + 1, capacity
-            ii = this%idx(i)
-            allocate(this%buckets(ii)%ptr)
+         ! Allocate every empty slot: an empty deque is not rebased above,
+         ! so its markers do not say which slots the moved buckets fill.
+         do i = 1, capacity
+            if (.not. allocated(this%buckets(i)%ptr)) allocate(this%buckets(i)%ptr)
          end do
       else if (allocated(this%buckets)) then  ! capacity==0
          ! Note: size_ must be 0 to reach this point.
-
-         do i = 1, old_capacity
-            deallocate(this%buckets(i)%ptr)
-         end do
          deallocate(this%buckets)
          
          this%front_ = -1
@@ -891,7 +896,8 @@
       class(__deque), target, intent(inout) :: this
       type(__deque), target, intent(inout) :: x
 
-      type(__MANGLE(bucket_ptr)), dimension(:), allocatable :: tmp
+      ! TARGET keeps element pointers associated as the buckets move.
+      type(__MANGLE(bucket_ptr)), dimension(:), allocatable, target :: tmp
       integer(kind=GFTL_SIZE_KIND) :: i_tmp
 
       call move_alloc(this%buckets, tmp)

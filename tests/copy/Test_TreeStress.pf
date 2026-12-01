@@ -1,0 +1,127 @@
+! Random inserts and erases against a reference table, checking the
+! tree's balance, order and size after every operation.
+module Test_TreeStress
+   use funit
+   use CopyIntegerSet_mod
+   use CopyIntegerMap_mod
+   ! Provides implicit none and GFTL_SIZE_KIND.
+#include "shared/define_common_macros.inc"
+
+   integer, parameter :: NKEYS = 300
+   integer, parameter :: NOPS = 20000
+
+contains
+
+   @test
+   subroutine test_set_random_insert_erase()
+      type(IntegerSet), target :: s
+      type(IntegerSetIterator) :: iter
+      logical :: in_set(0:NKEYS-1)
+      integer :: op, key, n, expected
+      integer(kind=GFTL_SIZE_KIND) :: nerased
+      real :: r(2)
+
+      in_set = .false.
+      call random_seed_fixed()
+      do op = 1, NOPS
+         call random_number(r)
+         key = min(NKEYS-1, int(r(1)*NKEYS))
+         if (r(2) < 0.55) then
+            call s%insert(key)
+            in_set(key) = .true.
+         else if (r(2) < 0.8) then
+            nerased = s%erase(key)
+            @assert_that(int(nerased), is(merge(1, 0, in_set(key))))
+            in_set(key) = .false.
+         else
+            iter = s%find(key)
+            if (in_set(key)) then
+               iter = s%erase(iter)
+               in_set(key) = .false.
+            end if
+         end if
+         @assert_that(s%verify(), is(true()))
+         @assert_that(int(s%size()), is(count(in_set)))
+      end do
+
+      ! Forward and backward traversal visit exactly the reference keys.
+      n = 0
+      iter = s%begin()
+      do key = 0, NKEYS-1
+         if (.not. in_set(key)) cycle
+         @assert_that(iter%of(), is(key))
+         call iter%next()
+         n = n + 1
+      end do
+      @assertTrue(iter == s%end())
+
+      iter = s%end()
+      do key = NKEYS-1, 0, -1
+         if (.not. in_set(key)) cycle
+         call iter%prev()
+         @assert_that(iter%of(), is(key))
+      end do
+      @assertTrue(iter == s%begin())
+
+      ! Erase everything through iterators.
+      iter = s%begin()
+      expected = n
+      do while (iter /= s%end())
+         iter = s%erase(iter)
+         expected = expected - 1
+         @assert_that(int(s%size()), is(expected))
+         @assert_that(s%verify(), is(true()))
+      end do
+      @assert_that(s%empty(), is(true()))
+   end subroutine test_set_random_insert_erase
+
+   @test
+   subroutine test_map_random_insert_erase()
+      type(IntegerMap), target :: m
+      type(IntegerMapIterator) :: iter
+      integer :: values(0:NKEYS-1)
+      logical :: in_set(0:NKEYS-1)
+      integer :: op, key
+      integer(kind=GFTL_SIZE_KIND) :: nerased
+      real :: r(2)
+
+      in_set = .false.
+      call random_seed_fixed()
+      do op = 1, NOPS
+         call random_number(r)
+         key = min(NKEYS-1, int(r(1)*NKEYS))
+         if (r(2) < 0.6) then
+            call m%set(key, op)
+            values(key) = op
+            in_set(key) = .true.
+         else
+            nerased = m%erase(key)
+            in_set(key) = .false.
+         end if
+         @assert_that(m%verify(), is(true()))
+         @assert_that(int(m%size()), is(count(in_set)))
+      end do
+
+      iter = m%begin()
+      do key = 0, NKEYS-1
+         if (.not. in_set(key)) cycle
+         @assert_that(iter%first(), is(key))
+         @assert_that(iter%second(), is(values(key)))
+         call iter%next()
+      end do
+      @assertTrue(iter == m%end())
+   end subroutine test_map_random_insert_erase
+
+   subroutine random_seed_fixed()
+      integer :: n, i
+      integer, allocatable :: seed(:)
+      call random_seed(size=n)
+      allocate(seed(n))
+      ! Distinct elements; some generators handle equal ones poorly.
+      do i = 1, n
+         seed(i) = 12345 + 7919*i
+      end do
+      call random_seed(put=seed)
+   end subroutine random_seed_fixed
+
+end module Test_TreeStress

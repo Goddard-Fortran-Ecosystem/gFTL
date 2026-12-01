@@ -166,21 +166,21 @@
       type(__set_iterator), optional, intent(out) :: iter
       type(__set_node), target, allocatable :: new
       type(__set_node), pointer :: parent
+      type(__MANGLE(NodePtr)) :: path(__MANGLE(MAX_HEIGHT))
+      integer :: depth
 
       class(__set_node), pointer :: r
-
-      integer, save :: depth = 0
-
-      depth = depth + 1
 
       if (present(iter)) iter%tree => this
 
 
       if (allocated(this%root)) then
 #ifdef __set_multi
-         parent => this%find_node(value, .true.)
+         call this%find_path(value, .true., path, depth)
+         parent => path(depth)%p
 #else
-         parent => this%find_node(value, .false.)
+         call this%find_path(value, .false., path, depth)
+         parent => path(depth)%p
          if (__MANGLE(order_eq)(parent%get_value(), value)) then
             if (present(iter)) then
                iter%node => parent
@@ -191,7 +191,6 @@
             if (present(is_new)) then
                is_new = .false.
             end if
-            depth = depth - 1
             return
          endif
 #endif
@@ -201,12 +200,11 @@
 
          allocate(new)
          if (present(iter)) iter%node => new
-         call new%set_parent(parent)
          __T_COPY__(new%value, value)
 
          call parent%set_child(merge(__LEFT, __RIGHT, __T_LT__(value, parent%get_value())), new)
          if (allocated(new)) error stop 'should be deallocated'
-         call this%rebalance(parent, .true.)
+         call this%rebalance(path, depth, .true.)
       else
          allocate(__set_node :: this%root)
          if (present(iter)) iter%node => this%root%to_node()
@@ -220,8 +218,6 @@
          end if
       endif
       this%tsize = this%tsize + 1
-
-      depth = depth - 1
 
       return
 
@@ -391,11 +387,14 @@
  ! =======================
  function __MANGLE(erase_range)(this, first, last) result(next_iter)
     type(__set_iterator) :: next_iter
-    class(__set), intent(inout) :: this
+    class(__set), target, intent(inout) :: this
     type(__set_iterator), intent(in) :: first
     type(__set_iterator), intent(in) :: last
     type(__set_node), pointer :: parent
     type(__set_node), pointer :: pos
+    type(__MANGLE(NodePtr)) :: path(__MANGLE(MAX_HEIGHT))
+    integer :: depth
+    logical :: found
 
     type (__set_iterator) :: iter
 
@@ -405,15 +404,18 @@
     do while (iter /= last)
        pos => iter%node
        call iter%next()
+       call this%path_to_node(pos, path, depth, found)
+       if (.not. found) error stop 'gFTL Set: iterator element is not in this container' // &
+            & ' (e.g. after swap(), or an iterator of another container)'
        if (pos%has_child(__RIGHT)) then
-          call this%erase_nonleaf(pos, __RIGHT)
+          call this%erase_nonleaf(path, depth, __RIGHT)
        else if (pos%has_child(__LEFT)) then
-          call this%erase_nonleaf(pos, __LEFT)
+          call this%erase_nonleaf(path, depth, __LEFT)
        else
-          parent => pos%get_parent()
-          if (associated(parent)) then
+          if (depth > 1) then
+             parent => path(depth-1)%p
              call parent%deallocate_child(parent%which_child(pos))
-             call this%rebalance(parent, .false.)
+             call this%rebalance(path, depth-1, .false.)
           else
              deallocate(this%root)
           endif
@@ -551,24 +553,94 @@
  end function __MANGLE(find_node)
 
  ! =======================
+ !  find_path
+ ! =======================
+ ! Like find_node, but records every node visited from the root.
+ recursive subroutine __MANGLE(find_path)(this, value, last, path, depth)
+    class(__set), target, intent(in) :: this
+    __T_declare_dummy__, intent(in) :: value
+    logical, intent(in) :: last
+    type(__MANGLE(NodePtr)), intent(inout) :: path(:)
+    integer, intent(out) :: depth
+
+    type(__set_node), pointer :: node, child
+    integer :: side
+
+    depth = 0
+    if (.not. allocated(this%root)) return
+
+    node => this%root%to_node()
+    do
+       depth = depth + 1
+       if (depth > size(path)) error stop 'gFTL Set: tree height exceeds MAX_HEIGHT'
+       path(depth)%p => node
+       if (.not. last) then
+          if (__MANGLE(order_eq)(node%get_value(),value)) return
+       end if
+       side=merge(__LEFT, __RIGHT, __MANGLE(lessThan)(value, node%get_value()))
+       child => node%get_child(side)
+       if (.not. associated(child)) return
+       node => child
+    end do
+
+ end subroutine __MANGLE(find_path)
+
+ ! =======================
+ !  path_to_node
+ ! =======================
+ recursive subroutine __MANGLE(path_to_node)(this, node, path, depth, found)
+    class(__set), target, intent(in) :: this
+    type(__set_node), target, intent(in) :: node
+    type(__MANGLE(NodePtr)), intent(inout) :: path(:)
+    integer, intent(out) :: depth
+    logical, intent(out) :: found
+
+    type(__set_node), pointer :: x
+    integer :: side
+
+    depth = 0
+    found = .false.
+    if (.not. allocated(this%root)) return
+
+    x => this%root%to_node()
+    do while (associated(x))
+       depth = depth + 1
+       if (depth > size(path)) error stop 'gFTL Set: tree height exceeds MAX_HEIGHT'
+       path(depth)%p => x
+       if (associated(x, node)) then
+          found = .true.
+          return
+       end if
+       side=merge(__LEFT, __RIGHT, __MANGLE(lessThan)(node%get_value(), x%get_value()))
+       x => x%get_child(side)
+    end do
+
+ end subroutine __MANGLE(path_to_node)
+
+ ! =======================
  !  rebalance
  ! =======================
-   subroutine __MANGLE(rebalance)(this, pos, once)
-      class(__set), intent(inout) :: this
-      type(__set_node), pointer, intent(in) :: pos
+   ! Walks from path(depth) back to the root, restoring AVL balance.
+   subroutine __MANGLE(rebalance)(this, path, depth, once)
+      class(__set), target, intent(inout) :: this
+      type(__MANGLE(NodePtr)), intent(inout) :: path(:)
+      integer, intent(in) :: depth
       logical, intent(in) :: once
-      type(__set_node), pointer :: curr, child
-      integer :: hl, hr, chl, chr, side, child_side
+      type(__set_node), pointer :: curr, child, parent, top
+      integer :: k, hl, hr, chl, chr, side, child_side
       logical :: unbalanced
 
-      curr => pos
-      do while (associated(curr))
+      k = depth
+      do while (k >= 1)
+         curr => path(k)%p
          hl=0
          hr=0
          if (curr%has_child(__LEFT)) hl=curr%left%get_height()
          if (curr%has_child(__RIGHT)) hr=curr%right%get_height()
          unbalanced=abs(hl-hr)>1
          if (unbalanced) then
+            parent => null()
+            if (k > 1) parent => path(k-1)%p
             side = merge(__LEFT, __RIGHT, hl > hr)
             child => curr%get_child(side)
             chl = 0
@@ -577,13 +649,16 @@
             if (child%has_child(__RIGHT)) chr = child%right%get_height()
             if (chr /= chl) then
                child_side=merge(__LEFT, __RIGHT, chl > chr)
-               if (side /= child_side) call this%rot(child, 1-child_side)
-               call this%rot(curr, 1-side)
+               if (side /= child_side) call this%rot(curr, child, 1-child_side)
             endif
+            top => curr%get_child(side)
+            call this%rot(parent, curr, 1-side)
+            path(k)%p => top
          endif
          call curr%update_height()
          if (unbalanced.and.once) return
-         curr => curr%parent
+         ! After a rotation, revisit level k: it now holds the new subtree root.
+         if (.not. unbalanced) k = k - 1
       end do
       return
    end subroutine __MANGLE(rebalance)
@@ -591,32 +666,47 @@
    ! =======================
    !  erase_nonleaf
    ! =======================
-   subroutine __MANGLE(erase_nonleaf)(this, pos, side)
-      class(__set), intent(inout) :: this
-      type(__set_node), pointer, intent(inout) :: pos
+   ! path(1:depth) leads from the root to the node being erased.
+   subroutine __MANGLE(erase_nonleaf)(this, path, depth, side)
+      class(__set), target, intent(inout) :: this
+      type(__MANGLE(NodePtr)), intent(inout) :: path(:)
+      integer, intent(in) :: depth
       integer, intent(in) :: side
-      type(__set_node), pointer :: parent, other, child0, child1
+      type(__set_node), pointer :: pos, parent, other, child0, child1
       type(__set_node), pointer :: otherchild, otherparent
-      class(__base_node), allocatable :: tmp_other, tmp_pos
-      
-      parent => pos%parent
-      other => pos
-      call this%advpos(other, side)
+      ! TARGET keeps pointers to the moved nodes associated across move_alloc.
+      class(__base_node), allocatable, target :: tmp_other, tmp_pos
+      integer :: odepth
+
+      pos => path(depth)%p
+      parent => null()
+      if (depth > 1) parent => path(depth-1)%p
       child0 => pos%get_child(side)
       child1 => pos%get_child(1-side)
-      otherchild => other%get_child(side)
-      otherparent => other%parent
 
-      select case (other%which_side_am_i())
+      ! other: the in-order neighbor of pos on the given side
+      odepth = depth + 1
+      if (odepth > size(path)) error stop 'gFTL Set: tree height exceeds MAX_HEIGHT'
+      other => child0
+      path(odepth)%p => other
+      do while (associated(other%get_child(1-side)))
+         other => other%get_child(1-side)
+         odepth = odepth + 1
+         if (odepth > size(path)) error stop 'gFTL Set: tree height exceeds MAX_HEIGHT'
+         path(odepth)%p => other
+      end do
+      otherparent => path(odepth-1)%p
+      otherchild => other%get_child(side)
+
+      select case (otherparent%which_child(other))
       case (__LEFT)
          call move_alloc(from=otherparent%left, to=tmp_other)
       case (__RIGHT)
          call move_alloc(from=otherparent%right, to=tmp_other)
       end select
 
-      call tmp_other%set_parent(parent) 
       if (associated(parent)) then
-         select case (pos%which_side_am_i())
+         select case (parent%which_child(pos))
          case (__LEFT)
             call move_alloc(from=parent%left, to=tmp_pos)
             call move_alloc(from=tmp_other, to=parent%left)
@@ -635,16 +725,15 @@
             select case(side)
             case (__LEFT)
                call move_alloc(from=q%right, to=other%right)
-               call other%right%set_parent(other)
             case (__RIGHT)
                call move_alloc(from=q%left, to=other%left)
-               call other%left%set_parent(other)
             end select
          end select
       end if
 
+      path(depth)%p => other
       if (associated(other, target=child0)) then ! degenerate
-         call this%rebalance(other, .false.)
+         call this%rebalance(path, depth, .false.)
       else
          select type (q => tmp_pos)
          type is (__set_node)
@@ -652,17 +741,12 @@
             case (__LEFT)
                if (associated(otherchild)) call move_alloc(from=other%left, to=otherparent%right)
                call move_alloc(from=q%left, to=other%left)
-               call other%left%set_parent(other)
             case (__RIGHT)
                if (associated(otherchild)) call move_alloc(from=other%right, to=otherparent%left)
                call move_alloc(from=q%right, to=other%right)
-               call other%right%set_parent(other)
             end select
          end select
-         if (associated(otherchild)) then
-            call otherchild%set_parent(otherparent)
-         end if
-         call this%rebalance(otherparent, .false.)
+         call this%rebalance(path, odepth-1, .false.)
       end if
 
       ! pos has been gutted.  We can delete the rest.
@@ -677,7 +761,8 @@
       class(__set), target, intent(in) :: this
       type(__set_node), pointer, intent(inout) :: pos
       integer, intent(in) :: dir   ! dir=1 forward, dir=0 backward
-      type(__set_node), pointer :: prev
+      type(__set_node), pointer :: node, x, neighbor
+      integer :: side
 
       if (.not.associated(pos)) then
          if (.not. allocated(this%root)) return
@@ -691,13 +776,22 @@
             pos => pos%get_child(1-dir)
          end do
       else
-         prev => pos
-         pos => pos%parent
-         do while (associated(pos))
-            if (.not.associated(pos%get_child(dir), prev)) exit
-            prev => pos
-            pos => pos%parent
+         ! The neighbor is the deepest ancestor of pos whose subtree on
+         ! the 1-dir side contains pos; find it by searching from the root.
+         node => pos
+         neighbor => null()
+         x => this%root%to_node()
+         do while (associated(x))
+            if (associated(x, node)) exit
+            side = merge(__LEFT, __RIGHT, __MANGLE(lessThan)(node%get_value(), x%get_value()))
+            if (side == 1-dir) neighbor => x
+            x => x%get_child(side)
          end do
+         if (.not. associated(x)) then
+            error stop 'gFTL Set: iterator element is not in this container' // &
+                 & ' (e.g. after swap(), or an iterator of another container)'
+         end if
+         pos => neighbor
       endif
       return
    end subroutine __MANGLE(advpos)
@@ -705,19 +799,22 @@
    ! =======================
    !  rot
    ! =======================
-   subroutine __MANGLE(rot)(this, pos, dir)
-      class(__set), intent(inout) :: this
+   ! Rotates the subtree rooted at pos toward dir; parent is null when
+   ! pos is the root.
+   subroutine __MANGLE(rot)(this, parent, pos, dir)
+      class(__set), target, intent(inout) :: this
+      type(__set_node), pointer, intent(inout) :: parent
       type(__set_node), pointer, intent(inout) :: pos
       integer, intent(in) :: dir
-      type(__set_node), pointer :: parent, child, grandchild => null()
+      type(__set_node), pointer :: child, grandchild
 
-      class(__base_node), allocatable :: A, B, C
+      ! TARGET keeps pointers to the moved nodes associated across move_alloc.
+      class(__base_node), allocatable, target :: A, B, C
       integer :: pos_side
-      
-      parent => pos%parent
 
+      pos_side = __LEFT
       if (associated(parent)) then
-         pos_side = pos%which_side_am_i()
+         pos_side = parent%which_child(pos)
          select case (pos_side)
          case (__LEFT)
             call move_alloc(from=parent%left, to=A)
@@ -739,7 +836,7 @@
       else
          error stop "isn't there always a child for rot?"
       end if
-      
+
       grandchild => child%get_child(dir)
       if (associated(grandchild)) then
          select case (dir)
@@ -760,22 +857,18 @@
                call move_alloc(from=C, to=A%right)
             end select
          end select
-         call grandchild%set_parent(pos)
       end if
 
-      if (associated(child)) then
-         select type (B)
-         type is (__set_node)
-            select case (dir)
-            case (__LEFT)
-               call move_alloc(from=A, to=B%left)
-            case (__RIGHT)
-               call move_alloc(from=A, to=B%right)
-            end select
+      select type (B)
+      type is (__set_node)
+         select case (dir)
+         case (__LEFT)
+            call move_alloc(from=A, to=B%left)
+         case (__RIGHT)
+            call move_alloc(from=A, to=B%right)
          end select
-         call pos%set_parent(child)
-      end if
-      
+      end select
+
       if (associated(parent)) then
          select case (pos_side)
          case (__LEFT)
@@ -786,10 +879,9 @@
       else
          call move_alloc(from=B, to=this%root)
       endif
-      call child%set_parent(parent)
 
       call pos%update_height()
-      if (associated(child)) call child%update_height()
+      call child%update_height()
       return
    end subroutine __MANGLE(rot)
 
@@ -929,12 +1021,10 @@
       type(__set_iterator) :: iter
       __T_declare_result__, pointer :: ptr
 
-      integer, save :: depth = 0
       integer :: counter
 
       if (.not. allocated(other%root)) return
 
-      depth = depth + 1
 
       associate ( b => other%begin(), e => other%end() )
         iter = b
@@ -951,7 +1041,6 @@
       end associate
 
       this%tsize = other%tsize
-      depth = depth - 1
       
    end subroutine __MANGLE(deep_copy)
 
@@ -1017,7 +1106,8 @@
       class(__set), target, intent(inout) :: this
       type(__set), target, intent(inout) :: x
 
-      class(__base_node), allocatable :: tmp
+      ! TARGET keeps element pointers associated as the nodes move.
+      class(__base_node), allocatable, target :: tmp
       integer(kind=GFTL_SIZE_KIND) :: tsize
 
       call move_alloc(from=this%root, to=tmp)
@@ -1031,65 +1121,66 @@
       return
    end subroutine __MANGLE(swap)
 
+   ! Checks AVL heights and balance, in-order ordering, and size.
    recursive logical function __MANGLE(verify)(this) result(verify)
       class (__set), target, intent(in) :: this
-      
-         integer :: counter, sz
-         type(__set_iterator) :: iter
 
+      integer(kind=GFTL_SIZE_KIND) :: counter
+      integer :: height
+      type(__set_iterator) :: iter
+      __T_declare_result__, pointer :: prev, curr
 
       if (.not. allocated(this%root)) then
-         verify = .true.
+         verify = (this%size() == 0)
          return
-      else
-         select type (q => this%root)
-         type is (__set_node)
-            verify = verify_node(q)
-         end select
-         if (.not. verify) return
-         
-         sz = this%size()
-         associate ( b => this%begin(), e => this%end())
-           iter = b
-           counter = 0
-           do while (iter /= e)
-              counter = counter + 1
-              call iter%next()
-           end do
-         end associate
-         verify = (counter == sz)
       end if
+
+      select type (q => this%root)
+      type is (__set_node)
+         verify = verify_node(q, height)
+      class default
+         verify = .false.
+      end select
+      if (.not. verify) return
+
+      associate ( b => this%begin(), e => this%end())
+        iter = b
+        counter = 0
+        prev => null()
+        do while (iter /= e)
+           counter = counter + 1
+           curr => iter%of()
+           if (associated(prev)) then
+              if (__MANGLE(lessThan)(curr, prev)) then
+                 verify = .false.
+                 return
+              end if
+           end if
+           prev => curr
+           call iter%next()
+        end do
+      end associate
+      verify = (counter == this%size())
 
    contains
 
-      recursive logical function verify_node(node) result(verify)
+      recursive logical function verify_node(node, height) result(verify)
          type(__set_node), target, intent(in) :: node
+         integer, intent(out) :: height
 
-         verify = verify_child(node, __LEFT) .and. verify_child(node, __RIGHT)
+         integer :: hl, hr
+
+         hl = 0
+         hr = 0
+         verify = .true.
+         if (node%has_child(__LEFT)) verify = verify_node(node%get_child(__LEFT), hl)
+         if (.not. verify) return
+         if (node%has_child(__RIGHT)) verify = verify_node(node%get_child(__RIGHT), hr)
+         if (.not. verify) return
+         height = max(hl, hr) + 1
+         verify = (node%get_height() == height) .and. (abs(hl - hr) <= 1)
 
       end function verify_node
-
-      recursive logical function verify_child(node, dir) result(verify)
-         type(__set_node), target, intent(in) :: node
-         integer, intent(in) :: dir
-
-         type(__set_node), pointer :: ch
-         
-
-         if (node%has_child(dir)) then
-            ch => node%get_child(dir)
-            if (.not. associated(ch%parent, node)) then
-               verify = .false.
-               return
-            end if
-            verify = verify_node(ch)
-         else
-            verify = .true. ! null case
-         end if
-
-      end function verify_child
-
-      
 
    end function __MANGLE(verify)
 

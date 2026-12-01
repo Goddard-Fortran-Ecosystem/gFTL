@@ -1,0 +1,227 @@
+! Each test makes a copy of a Holder (a type holding a Set, a Map and
+! a Vector of Sets) by one assignment path, then checks that the copy
+! is independent of its source: its tree is consistent, it survives
+! the source being cleared, and it can be iterated and modified
+! afterwards.
+module Test_ContainerCopy
+   use funit
+   use CopyIntegerSet_mod
+   use CopyIntegerMap_mod
+   use CopySetVector_mod
+   use CopyHolder_mod
+   implicit none
+
+   integer, parameter :: N = 20
+
+contains
+
+   @test
+   subroutine test_scalar_assignment()
+      type(Holder), allocatable :: src
+      type(Holder) :: dst
+
+      allocate(src)
+      call build(src)
+      dst = src
+      call check_independent(src, dst)
+   end subroutine test_scalar_assignment
+
+   @test
+   subroutine test_element_loop()
+      type(Holder), allocatable :: src(:)
+      type(Holder) :: dst(1)
+      integer :: i
+
+      allocate(src(1))
+      call build(src(1))
+      do i = 1, size(src)
+         dst(i) = src(i)
+      end do
+      call check_independent(src(1), dst(1))
+   end subroutine test_element_loop
+
+   @test
+   subroutine test_array_section_assignment()
+      type(Holder), allocatable :: src(:)
+      type(Holder) :: dst(1)
+
+      allocate(src(1))
+      call build(src(1))
+      dst(1:1) = src
+      call check_independent(src(1), dst(1))
+   end subroutine test_array_section_assignment
+
+   @test
+   subroutine test_whole_array_assignment()
+      type(Holder), allocatable :: src(:)
+      type(Holder), allocatable :: dst(:)
+
+      allocate(src(1))
+      call build(src(1))
+      dst = src
+      call check_independent(src(1), dst(1))
+   end subroutine test_whole_array_assignment
+
+   @test
+   subroutine test_array_function_result()
+      type(Holder) :: dst(1)
+
+      dst = make_holder_array(N)
+      call check_valid(dst(1))
+   end subroutine test_array_function_result
+
+   @test
+   subroutine test_scalar_function_result()
+      type(Holder) :: dst
+
+      dst = make_holder(N)
+      call check_valid(dst)
+   end subroutine test_scalar_function_result
+
+   @test
+   subroutine test_sourced_allocation()
+      type(Holder), allocatable :: src
+      class(Holder), allocatable :: dst
+
+      allocate(src)
+      call build(src)
+      allocate(dst, source=src)
+      call check_independent(src, dst)
+   end subroutine test_sourced_allocation
+
+   @test
+   subroutine test_polymorphic_assignment()
+      type(Holder), allocatable :: src
+      class(Holder), allocatable :: dst
+
+      allocate(src)
+      call build(src)
+      ! Allocate first: NAG does not initialise the allocatable components
+      ! of a polymorphic target it allocates during assignment.
+      allocate(Holder :: dst)
+      dst = src
+      call check_independent(src, dst)
+   end subroutine test_polymorphic_assignment
+
+   @test
+   subroutine test_vector_of_sets_copy()
+      type(SetVector), allocatable :: src
+      type(SetVector) :: dst
+      type(IntegerSet), pointer :: p
+
+      allocate(src)
+      call src%resize(3)
+      call fill_set(src%of(1))
+      call fill_set(src%of(2))
+      call fill_set(src%of(3))
+      dst = src
+      call src%clear()
+      deallocate(src)
+
+      p => dst%of(2)
+      call check_set(p, 'SetVector element')
+   end subroutine test_vector_of_sets_copy
+
+   ! ---------------- helpers ----------------
+
+   subroutine build(h)
+      type(Holder), intent(inout) :: h
+      type(IntegerSet), pointer :: p
+
+      call fill_set(h%s)
+      call fill_map(h%m)
+      call h%v%resize(1)
+      p => h%v%of(1)
+      call fill_set(p)
+   end subroutine build
+
+   subroutine fill_set(s)
+      type(IntegerSet), intent(inout) :: s
+      integer :: i
+      do i = 1, N
+         call s%insert(i)
+      end do
+   end subroutine fill_set
+
+   subroutine fill_map(m)
+      type(IntegerMap), intent(inout) :: m
+      integer :: i
+      do i = 1, N
+         call m%insert(i, 10*i)
+      end do
+   end subroutine fill_map
+
+   ! Clears the source before the copy is used, so that any storage
+   ! the copy still shares with it is gone.
+   subroutine check_independent(src, dst)
+      type(Holder), intent(inout) :: src
+      class(Holder), target, intent(inout) :: dst
+
+      @assert_that('copy Holder%s verify', dst%s%verify(), is(true()))
+      @assert_that('copy Holder%m verify', dst%m%verify(), is(true()))
+      call src%s%clear()
+      call src%m%clear()
+      call src%v%clear()
+      call check_valid(dst)
+   end subroutine check_independent
+
+   subroutine check_valid(h)
+      class(Holder), target, intent(inout) :: h
+      type(IntegerSet), pointer :: p
+
+      call check_set(h%s, 'Holder%s')
+      if (anyExceptions()) return
+      call check_map(h%m)
+      if (anyExceptions()) return
+      @assert_that('vector size', int(h%v%size()), is(1))
+      p => h%v%of(1)
+      call check_set(p, 'Holder%v element')
+   end subroutine check_valid
+
+   ! verify() first: it checks the tree's structure before iteration
+   ! relies on it.
+   subroutine check_set(s, label)
+      type(IntegerSet), target, intent(inout) :: s
+      character(*), intent(in) :: label
+      type(IntegerSetIterator) :: iter
+      integer :: expected
+
+      @assert_that(label // ': set verify', s%verify(), is(true()))
+      expected = 0
+      iter = s%begin()
+      do while (iter /= s%end())
+         expected = expected + 1
+         @assert_that(label // ': set iteration', iter%of(), is(expected))
+         call iter%next()
+      end do
+      @assert_that(label // ': set count', expected, is(N))
+
+      call s%insert(N + 1)
+      iter = s%erase(s%find(1))
+      @assert_that(label // ': set verify after modify', s%verify(), is(true()))
+      @assert_that(label // ': set size after modify', int(s%size()), is(N))
+   end subroutine check_set
+
+   subroutine check_map(m)
+      type(IntegerMap), target, intent(inout) :: m
+      type(IntegerMapIterator) :: iter
+      integer :: expected
+
+      @assert_that('map verify', m%verify(), is(true()))
+      expected = 0
+      iter = m%begin()
+      do while (iter /= m%end())
+         expected = expected + 1
+         @assert_that('map key', iter%first(), is(expected))
+         @assert_that('map value', iter%second(), is(10*expected))
+         call iter%next()
+      end do
+      @assert_that('map count', expected, is(N))
+
+      call m%insert(N + 1, 0)
+      iter = m%erase(m%find(1))
+      @assert_that('map verify after modify', m%verify(), is(true()))
+      @assert_that('map size after modify', int(m%size()), is(N))
+   end subroutine check_map
+
+end module Test_ContainerCopy

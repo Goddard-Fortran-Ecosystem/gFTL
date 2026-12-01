@@ -25,6 +25,7 @@ add_subdirectory(set)
 add_subdirectory(alt_set)
 add_subdirectory(map)
 add_subdirectory(ordered_map)
+add_subdirectory(copy)
 
 # tests for legacy version 1
 add_subdirectory(v1)

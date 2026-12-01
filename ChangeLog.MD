@@ -2,13 +2,50 @@
 
 ## Unreleased
 
-### Added
+### Fixed
 
-- Windows CI workflow for MinGW `gfortran` and Intel `ifx`
+- v2 Set/Map/OrderedMap: tree nodes no longer hold a parent pointer, so
+  copies made without the defined assignment (array and section
+  assignment on gfortran; sourced allocation and gFTL's own polymorphic
+  element copies on gfortran and ifx, NAG not tested) are now correct
+  deep copies. Before,
+  such a copy's parent pointers pointed into the source, and iterating or
+  modifying the copy read or wrote freed memory. Insert and erase use the
+  path from the root; iterators find the next element by searching from
+  the root. The v1 containers (`include/v1`, used by gFTL-shared's
+  `gFTL_*` v1 maps) are unchanged and keep the old behavior.
+- v2 Set/Map: erase now performs the single rotation needed when the
+  taller child is evenly balanced, so the tree stays AVL-balanced.
+- v2 Deque/Queue/Stack: buckets are allocatable, so copies no longer share
+  storage with their source and `reset()` no longer leaks buckets.
+  Growing an empty deque (after `clear()` or after popping to empty) no
+  longer reuses a bucket slot, and `clear()` now sets the size to zero
+  (it could leave a wrong, even negative, size, and crashed on a deque
+  that had never held an element).
 
 ### Changed
 
 - Update CI to match build matrix of GFE
+- v2 Set/Map: a full traversal now costs O(n log n) comparisons instead
+  of O(n); single steps are O(log n) when the element has no child on
+  that side. The key comparison must be a consistent strict weak ordering
+  for traversal and erase, not only for lookup.
+- v2 Set/Map: `next`, `prev` and `erase` stop with `error stop` when the
+  iterator's element is still alive but not in the iterator's container
+  (after `swap()` or a move, or an iterator of another container). Using
+  an iterator whose element was erased or cleared remains undefined
+  behavior. Iterator invalidation rules are documented in
+  `include/v2/map/map.md`.
+- v2 Set: the passed-object dummy of `erase_range` now has the TARGET
+  attribute; a user type that extends Set and overrides `erase_range`
+  must declare it the same way.
+- v2 Set/Map `verify()` now checks heights, balance, ordering and size.
+
+### Added
+
+- Windows CI workflow for MinGW `gfortran` and Intel `ifx`
+- Tests in `tests/copy` for copies of containers by every assignment
+  path, and for Set/Map iterator and erase behavior.
 
 ## [1.17.0] - 2026-02-23
 
