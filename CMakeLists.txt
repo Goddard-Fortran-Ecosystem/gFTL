@@ -38,6 +38,9 @@ check_language (Fortran)
 if (CMAKE_Fortran_COMPILER)
   enable_language(Fortran)
 
+  include (${CMAKE_CURRENT_SOURCE_DIR}/cmake/CompilerSupport.cmake)
+  gftl_check_compiler_support ()
+
   find_package (PFUNIT 4.1 QUIET)
   if (PFUNIT_FOUND)
     message("-- Detecting pFUnit: ${PFUNIT_DIR}")
