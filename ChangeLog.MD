@@ -23,8 +23,26 @@
   (it could leave a wrong, even negative, size, and crashed on a deque
   that had never held an element).
 
+### Removed support
+
+- Compiler support window: the 3 most recent gfortran majors (14, 15,
+  16) and the 3 most recent yearly ifx releases are supported; see
+  "Supported compilers" in the README. Configure warns for gfortran 13
+  (it will be dropped in the next release) and for ifx releases older
+  than 2024. NAG has no window (internal use only).
+- Configure now fails for gfortran 12 and older, which cannot implement
+  the documented v2 copy behavior. This is a documented platform
+  limitation, not an API change. Pass
+  `-DGFTL_ALLOW_UNSUPPORTED_COMPILER=ON` to configure anyway.
+- ifort is no longer supported; configure fails (same override). Use ifx.
+- ifx 2026.1 is known-bad: `test_array_section_assignment` in the v2 copy
+  tests segfaults, and `yafyaml_tests` and `pflogger_tests` also fail on
+  that compiler. Configure does not refuse it.
+
 ### Changed
 
+- CI: gfortran 11, 12 and 13 legs removed; the Linux Intel leg is pinned
+  to ifx 2025.3 until the ifx 2026.1 problem is diagnosed.
 - Update CI to match build matrix of GFE
 - v2 Set/Map: a full traversal now costs O(n log n) comparisons instead
   of O(n); single steps are O(log n) when the element has no child on
