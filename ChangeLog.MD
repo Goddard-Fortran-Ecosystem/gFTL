@@ -44,6 +44,9 @@
 - CI: gfortran 11, 12 and 13 legs removed; the Linux Intel leg is pinned
   to ifx 2025.3 until the ifx 2026.1 problem is diagnosed.
 - Update CI to match build matrix of GFE
+- CI now uses the shared reusable workflows in
+  [ci-workflows](https://github.com/Goddard-Fortran-Ecosystem/ci-workflows);
+  the `tools/` directory (CI install scripts) is removed.
 - v2 Set/Map: a full traversal now costs O(n log n) comparisons instead
   of O(n); single steps are O(log n) when the element has no child on
   that side. The key comparison must be a consistent strict weak ordering
