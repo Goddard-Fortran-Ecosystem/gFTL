@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [1.18.0] - 2026-12-03
+
 ### Fixed
 
 - v2 Set/Map/OrderedMap: tree nodes no longer hold a parent pointer, so

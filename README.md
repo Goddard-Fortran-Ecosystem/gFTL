@@ -91,10 +91,11 @@ not to the gFTL API, and is made in a minor release.
 
 | Compiler | Tested (in CI) | Supported (in the window, not in CI) | Best effort |
 |---|---|---|---|
-| gfortran | 14, 15 | 16 | 13 (warns at configure) |
+| gfortran | 14, 15, 16 (Linux, macOS; Windows with 15) | | 13 (warns at configure) |
 | Intel ifx | 2025.3 (Linux and Windows) | the other releases of the 3 most recent years (2024, 2025, 2026) | older releases |
+| LLVM flang | 23 (Linux and macOS) | | older releases |
 | NAG | | used internally only, so there is no window | |
-| LLVM flang, NVHPC | | | flang is built and tested in CI; NVHPC is build only |
+| NVHPC | | | build only in CI (beta) |
 
 * *Tested*: a failure is a bug and blocks a release.
 * *Supported*: a failure is a bug we will work on.
