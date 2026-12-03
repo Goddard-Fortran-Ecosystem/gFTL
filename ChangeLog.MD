@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- CI now uses the shared reusable workflows in [ci-workflows](https://github.com/Goddard-Fortran-Ecosystem/ci-workflows) (Linux, macOS, Intel, Nvidia build-only, Flang and Windows; see that repo for the current matrix). Removed the now-unused `tools/` CI scripts.
+
 ## [1.17.0] - 2026-02-23
 
 ### Fixed

@@ -1,0 +1,22 @@
+name: Windows CI Tests
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths-ignore:
+      - "**.md"
+      - "**.MD"
+      - "License.txt"
+      - "Copyright.txt"
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    uses: Goddard-Fortran-Ecosystem/ci-workflows/.github/workflows/windows.yml@main
+    with:
+      gfe-deps: "pFUnit"
