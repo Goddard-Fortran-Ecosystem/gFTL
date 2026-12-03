@@ -82,6 +82,49 @@ Contributions of additional containers are very much welcomed.
 * CMake 3.0
 * GNU m4 (must be in path as "gm4" or "m4")
 
+# Supported compilers
+
+The compiler policy is shared by the Goddard Fortran Ecosystem; the
+canonical text will be the GFE repository's `COMPILER_SUPPORT.md`.
+Raising the minimum compiler version is a change to the platform policy,
+not to the gFTL API, and is made in a minor release.
+
+| Compiler | Tested (in CI) | Supported (in the window, not in CI) | Best effort |
+|---|---|---|---|
+| gfortran | 14, 15, 16 (Linux, macOS; Windows with 15) | | 13 (warns at configure) |
+| Intel ifx | 2025.3 (Linux and Windows) | the other releases of the 3 most recent years (2024, 2025, 2026) | older releases |
+| LLVM flang | 23 (Linux and macOS) | | older releases |
+| NAG | | used internally only, so there is no window | |
+| NVHPC | | | build only in CI (beta) |
+
+* *Tested*: a failure is a bug and blocks a release.
+* *Supported*: a failure is a bug we will work on.
+* *Best effort*: it may work and fixes that do not complicate the code
+  are welcome, but a failure is not a bug.
+* The window is the 3 most recent gfortran majors and the 3 most recent
+  yearly ifx releases.
+* Dropping a compiler takes two releases: the first release that sees a
+  version outside the window warns at configure time, the next one makes
+  configure fail.  Use `-DGFTL_ALLOW_UNSUPPORTED_COMPILER=ON` to
+  configure anyway.
+* A compiler that cannot implement a documented behavior is *known-bad*
+  and is listed below.  Configure fails at once for gfortran, with the
+  same override; it does not refuse ifx 2026.1.
+* ifort is no longer supported; use ifx.
+
+Known-bad:
+
+* gfortran 12 and older: the v2 containers' copies are wrong
+  (`test_array_function_result` fails), so configure fails.
+* ifx 2026.1: `test_array_section_assignment` in the v2 copy tests
+  segfaults, and `yafyaml_tests` and `pflogger_tests` also fail on
+  unmodified gFTL.  Configure does not refuse it.  The Linux CI leg is
+  pinned to ifx 2025.3 until this is diagnosed.
+
+NAG: NAG 7.2.41 is known to be safe.  A fix for a reported NAG bug is
+awaited; most other recent NAG releases break MAPL3.  That is a
+limitation of the internal-testing compiler, not a gFTL support window.
+
 # Related package
 
 It is worth noting that there is a similar package

@@ -14,29 +14,6 @@
 
 
    ! =======================
-   !  get_parent()
-   ! =======================
-   function __MANGLE(get_parent)(this) result(parent)
-      class(__set_node), intent(in) :: this
-      type(__set_node), pointer :: parent
-
-      parent => this%parent
-
-   end function __MANGLE(get_parent)
-
-
-   ! =======================
-   !  set_parent()
-   ! =======================
-   subroutine __MANGLE(set_parent)(this, parent)
-      class(__set_node), intent(inout) :: this
-      type(__set_node), pointer, intent(in) :: parent
-
-      this%parent => parent
-      
-   end subroutine __MANGLE(set_parent)
-
-   ! =======================
    !  has_child()
    ! =======================
    logical function __MANGLE(has_child)(this, side) result(has_child)
@@ -83,9 +60,9 @@
    !  set_child()
    ! =======================
    subroutine __MANGLE(set_child)(this, side, node)
-      class(__set_node), intent(inout) :: this
+      class(__set_node), target, intent(inout) :: this
       integer, intent(in) :: side
-      type(__set_node), allocatable, intent(inout) :: node
+      type(__set_node), allocatable, target, intent(inout) :: node
 
       select case (side)
       case (__LEFT)
@@ -140,21 +117,6 @@
 
    end function __MANGLE(get_value)
 
-
-   ! =======================
-   !  which_side_am_i()
-   ! =======================
-   integer function __MANGLE(which_side_am_i)(this) result(side)
-      class(__set_node), target, intent(in) :: this
-
-      type(__set_node), pointer :: parent
-
-      parent => this%get_parent()
-      if (.not. associated(parent)) error stop 'root node is neither left nor right'
-
-      side = parent%which_child(this)
-      
-   end function __MANGLE(which_side_am_i)
 
    ! =======================
    !  which_child()

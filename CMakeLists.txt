@@ -4,7 +4,7 @@ if (COMMAND cmake_policy)
 endif (COMMAND cmake_policy)
 
 project (GFTL
-  VERSION 1.17.0
+  VERSION 1.18.0
   LANGUAGES NONE)
 
 if (CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
@@ -38,6 +38,9 @@ check_language (Fortran)
 if (CMAKE_Fortran_COMPILER)
   enable_language(Fortran)
 
+  include (${CMAKE_CURRENT_SOURCE_DIR}/cmake/CompilerSupport.cmake)
+  gftl_check_compiler_support ()
+
   find_package (PFUNIT 4.1 QUIET)
   if (PFUNIT_FOUND)
     message("-- Detecting pFUnit: ${PFUNIT_DIR}")
@@ -48,6 +51,9 @@ if (CMAKE_Fortran_COMPILER)
     
     set (CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${GFTL_SOURCE_DIR}/cmake")
     include (${CMAKE_Fortran_COMPILER_ID} RESULT_VARIABLE found)
+    if (WIN32)
+      add_compile_definitions(_WIN32)
+    endif()
     include (CheckFortranSource)
     include (CheckCompilerCapabilities)
   

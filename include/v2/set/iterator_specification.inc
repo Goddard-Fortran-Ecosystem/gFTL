@@ -1,5 +1,8 @@
 
 
+   ! An iterator holds its container and a node; next/prev search from
+   ! that container's root, so swap() or moving the container
+   ! invalidates it (see map.md, "Iterator invalidation").
    type :: __set_iterator
       private
       type(__set), pointer :: tree => null()

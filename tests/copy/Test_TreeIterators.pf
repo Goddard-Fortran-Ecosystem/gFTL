@@ -1,0 +1,391 @@
+! Iterator and erase behavior of the parent-free Set/Map tree, checked
+! against a reference table.  All random sequences use a fixed seed.
+module Test_TreeIterators
+   use funit
+   use CopyValue_mod
+   use CopyIntegerSet_mod
+   use CopyStringSet_mod
+   use CopyStringValueMap_mod
+   ! Provides implicit none and GFTL_SIZE_KIND.
+#include "shared/define_common_macros.inc"
+
+   integer, parameter :: NKEYS = 200
+   integer, parameter :: NOPS = 4000
+   integer, parameter :: NHELD = 4
+
+contains
+
+   ! Keys are zero padded so that string order matches integer order.
+   function key(i) result(k)
+      character(:), allocatable :: k
+      integer, intent(in) :: i
+      character(5) :: buf
+      write(buf, '(a,i4.4)') 'k', i
+      k = buf
+   end function key
+
+   integer function next_in(in_set, i) result(j)
+      logical, intent(in) :: in_set(0:)
+      integer, intent(in) :: i
+      do j = i + 1, ubound(in_set, 1)
+         if (in_set(j)) return
+      end do
+      j = -1
+   end function next_in
+
+   integer function prev_in(in_set, i) result(j)
+      logical, intent(in) :: in_set(0:)
+      integer, intent(in) :: i
+      do j = i - 1, 0, -1
+         if (in_set(j)) return
+      end do
+      j = -1
+   end function prev_in
+
+   integer function random_key() result(k)
+      real :: r
+      call random_number(r)
+      k = min(NKEYS-1, int(r*NKEYS))
+   end function random_key
+
+   subroutine seed(n)
+      integer, intent(in) :: n
+      integer :: m, i
+      integer, allocatable :: s(:)
+      call random_seed(size=m)
+      allocate(s(m))
+      ! Distinct elements; some generators handle equal ones poorly.
+      do i = 1, m
+         s(i) = n + 7919*i
+      end do
+      call random_seed(put=s)
+   end subroutine seed
+
+   ! Holds NHELD iterators while other keys are inserted and erased, and
+   ! after every operation checks each held iterator's element and its
+   ! neighbors against the reference.
+   @test
+   subroutine test_string_set_held_iterators()
+      type(StringSet), target :: s
+      type(StringSetIterator) :: held(NHELD), tmp
+      integer :: held_key(NHELD)
+      logical :: in_set(0:NKEYS-1)
+      integer :: op, k, j, h
+      integer(kind=GFTL_SIZE_KIND) :: n
+      real :: r
+
+      call seed(101)
+      in_set = .false.
+      held_key = -1
+      do op = 1, NOPS
+         call random_number(r)
+         k = random_key()
+         if (r < 0.5) then
+            call s%insert(key(k))
+            in_set(k) = .true.
+         else if (r < 0.8) then
+            if (any(held_key == k)) cycle
+            n = s%erase(key(k))
+            in_set(k) = .false.
+         else if (r < 0.9) then
+            h = 1 + mod(op, NHELD)
+            if (held_key(h) < 0) cycle
+            if (count(held_key == held_key(h)) > 1) cycle
+            j = next_in(in_set, held_key(h))
+            held(h) = s%erase(held(h))
+            in_set(held_key(h)) = .false.
+            if (j < 0) then
+               @assertTrue(held(h) == s%end())
+               held_key(h) = -1
+            else
+               held_key(h) = j
+            end if
+         else
+            h = 1 + mod(op, NHELD)
+            if (.not. in_set(k)) cycle
+            held(h) = s%find(key(k))
+            held_key(h) = k
+         end if
+
+         @assert_that(s%verify(), is(true()))
+         @assert_that(int(s%size()), is(count(in_set)))
+         do h = 1, NHELD
+            if (held_key(h) < 0) cycle
+            @assertTrue(in_set(held_key(h)))
+            @assertEqual(key(held_key(h)), held(h)%of())
+            tmp = held(h)
+            call tmp%next()
+            j = next_in(in_set, held_key(h))
+            if (j < 0) then
+               @assertTrue(tmp == s%end())
+            else
+               @assertEqual(key(j), tmp%of())
+            end if
+            tmp = held(h)
+            call tmp%prev()
+            j = prev_in(in_set, held_key(h))
+            if (j < 0) then
+               @assertTrue(tmp == s%end())
+            else
+               @assertEqual(key(j), tmp%of())
+            end if
+         end do
+      end do
+   end subroutine test_string_set_held_iterators
+
+   @test
+   subroutine test_polymorphic_map_held_iterators()
+      type(StringValueMap), target :: m
+      type(StringValueMapIterator) :: held(NHELD), tmp
+      integer :: held_key(NHELD)
+      integer :: vals(0:NKEYS-1)
+      logical :: in_set(0:NKEYS-1)
+      integer :: op, k, j, h
+      integer(kind=GFTL_SIZE_KIND) :: n
+      real :: r
+
+      call seed(202)
+      in_set = .false.
+      held_key = -1
+      do op = 1, NOPS
+         call random_number(r)
+         k = random_key()
+         if (r < 0.5) then
+            call m%set(key(k), IntValue(op))
+            vals(k) = op
+            in_set(k) = .true.
+         else if (r < 0.85) then
+            if (any(held_key == k)) cycle
+            n = m%erase(key(k))
+            in_set(k) = .false.
+         else
+            h = 1 + mod(op, NHELD)
+            if (.not. in_set(k)) cycle
+            held(h) = m%find(key(k))
+            held_key(h) = k
+         end if
+
+         @assert_that(m%verify(), is(true()))
+         @assert_that(int(m%size()), is(count(in_set)))
+         do h = 1, NHELD
+            if (held_key(h) < 0) cycle
+            call check_entry(held(h), held_key(h))
+            if (anyExceptions()) return
+            tmp = held(h)
+            call tmp%next()
+            j = next_in(in_set, held_key(h))
+            if (j < 0) then
+               @assertTrue(tmp == m%end())
+            else
+               call check_entry(tmp, j)
+            end if
+            tmp = held(h)
+            call tmp%prev()
+            j = prev_in(in_set, held_key(h))
+            if (j < 0) then
+               @assertTrue(tmp == m%end())
+            else
+               call check_entry(tmp, j)
+            end if
+         end do
+      end do
+
+   contains
+
+      subroutine check_entry(iter, k)
+         type(StringValueMapIterator), intent(in) :: iter
+         integer, intent(in) :: k
+         class(AbstractValue), pointer :: v
+
+         @assertEqual(key(k), iter%first())
+         v => iter%second()
+         select type (v)
+         type is (IntValue)
+            @assert_that(v%i, is(vals(k)))
+         class default
+            @assertTrue(.false., 'wrong dynamic type of value')
+         end select
+      end subroutine check_entry
+
+   end subroutine test_polymorphic_map_held_iterators
+
+   ! Root 2 with children 1 and 4, where 4 has children 3 and 5.
+   ! Erasing 1 unbalances the root while its taller child is evenly
+   ! balanced, which needs a single rotation.
+   @test
+   subroutine test_erase_even_child()
+      type(IntegerSet), target :: s
+      type(IntegerSetIterator) :: iter
+      integer :: values(5) = [2, 1, 4, 3, 5]
+      integer :: i, expected
+      integer(kind=GFTL_SIZE_KIND) :: n
+
+      do i = 1, size(values)
+         call s%insert(values(i))
+      end do
+      @assert_that(s%verify(), is(true()))
+      n = s%erase(1)
+      @assert_that(int(n), is(1))
+      @assert_that(s%verify(), is(true()))
+
+      expected = 2
+      iter = s%begin()
+      do while (iter /= s%end())
+         @assert_that(iter%of(), is(expected))
+         expected = expected + 1
+         call iter%next()
+      end do
+      @assert_that(expected, is(6))
+   end subroutine test_erase_even_child
+
+   @test
+   subroutine test_erase_to_empty_random_order()
+      type(IntegerSet), target :: s
+      type(IntegerSetIterator) :: iter
+      integer :: order(0:NKEYS-1), i, j, t
+      real :: r
+
+      call seed(303)
+      do i = 0, NKEYS-1
+         order(i) = i
+         call s%insert(i)
+      end do
+      do i = NKEYS-1, 1, -1
+         call random_number(r)
+         j = min(i, int(r*(i+1)))
+         t = order(i); order(i) = order(j); order(j) = t
+      end do
+
+      do i = 0, NKEYS-1
+         iter = s%find(order(i))
+         @assertTrue(iter /= s%end())
+         iter = s%erase(iter)
+         @assert_that(s%verify(), is(true()))
+         @assert_that(int(s%size()), is(NKEYS-1-i))
+      end do
+      @assert_that(s%empty(), is(true()))
+   end subroutine test_erase_to_empty_random_order
+
+   @test
+   subroutine test_erase_random_ranges()
+      type(IntegerSet), target :: s
+      type(IntegerSetIterator) :: first, last, iter
+      logical :: in_set(0:NKEYS-1)
+      integer :: a, b, t, i
+      real :: r
+
+      call seed(404)
+      do i = 0, NKEYS-1
+         call s%insert(i)
+      end do
+      in_set = .true.
+
+      do while (.not. s%empty())
+         ! b == NKEYS selects end(), so the last key can be erased too.
+         a = random_key()
+         call random_number(r)
+         b = min(NKEYS, int(r*(NKEYS+1)))
+         if (a > b) then
+            t = a; a = b; b = t
+         end if
+         first = s%lower_bound(a)
+         if (b == NKEYS) then
+            last = s%end()
+         else
+            last = s%lower_bound(b)
+         end if
+         iter = s%erase(first, last)
+         in_set(a:b-1) = .false.
+         @assert_that(s%verify(), is(true()))
+         @assert_that(int(s%size()), is(count(in_set)))
+         iter = s%begin()
+         do i = 0, NKEYS-1
+            if (.not. in_set(i)) cycle
+            @assert_that(iter%of(), is(i))
+            call iter%next()
+         end do
+         @assertTrue(iter == s%end())
+      end do
+   end subroutine test_erase_random_ranges
+
+   ! Stepping off either end gives end(); prev from end() gives the last.
+   @test
+   subroutine test_ends_small_sets()
+      type(IntegerSet), target :: s
+      type(IntegerSetIterator) :: iter
+      integer :: n
+
+      do n = 1, 3
+         call s%clear()
+         call fill(n)
+
+         iter = s%begin()
+         @assert_that(iter%of(), is(1))
+         call iter%prev()
+         @assertTrue(iter == s%end())
+
+         iter = s%end()
+         call iter%prev()
+         @assert_that(iter%of(), is(n))
+         call iter%next()
+         @assertTrue(iter == s%end())
+
+         iter = s%begin()
+         call iter%next()
+         if (n == 1) then
+            @assertTrue(iter == s%end())
+         else
+            @assert_that(iter%of(), is(2))
+         end if
+      end do
+
+   contains
+
+      subroutine fill(n)
+         integer, intent(in) :: n
+         integer :: i
+         ! Insert the middle first so that every shape for n <= 3 occurs.
+         call s%insert(min(2, n))
+         do i = 1, n
+            call s%insert(i)
+         end do
+      end subroutine fill
+
+   end subroutine test_ends_small_sets
+
+   ! swap() moves the nodes: element pointers stay valid and now belong
+   ! to the other container, while iterators must be obtained again
+   ! (advancing an old one stops the program, see map.md).
+   @test
+   subroutine test_swap()
+      type(IntegerSet), target :: a, b
+      type(IntegerSetIterator) :: iter
+      integer, pointer :: p
+      integer :: i
+
+      do i = 1, 5
+         call a%insert(i)
+      end do
+      call b%insert(100)
+      iter = a%find(3)
+      p => iter%of()
+
+      call a%swap(b)
+      @assert_that(int(a%size()), is(1))
+      @assert_that(int(b%size()), is(5))
+      @assert_that(p, is(3))
+      iter = b%find(3)
+      @assertTrue(associated(p, iter%of()))
+
+      iter = b%begin()
+      do i = 1, 5
+         @assert_that(iter%of(), is(i))
+         call iter%next()
+      end do
+      @assertTrue(iter == b%end())
+      iter = a%begin()
+      @assert_that(iter%of(), is(100))
+      @assert_that(a%verify() .and. b%verify(), is(true()))
+   end subroutine test_swap
+
+end module Test_TreeIterators

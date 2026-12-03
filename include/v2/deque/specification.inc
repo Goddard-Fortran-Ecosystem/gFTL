@@ -67,8 +67,10 @@
       type(__MANGLE(wrapper)) :: bucket_items
    end type __MANGLE(bucket)
 
+   ! Allocatable rather than pointer so that intrinsic assignment of a
+   ! Deque copies its buckets instead of sharing them.
    type :: __MANGLE(bucket_ptr)
-      type(__MANGLE(bucket)), pointer :: ptr => null()
+      type(__MANGLE(bucket)), allocatable :: ptr
    end type __MANGLE(bucket_ptr)
 
    type :: __deque
