@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Add `cmake/LFortran.cmake` with initial compiler flags for LFortran.
+
 ## [1.18.0] - 2026-12-03
 
 ### Fixed
