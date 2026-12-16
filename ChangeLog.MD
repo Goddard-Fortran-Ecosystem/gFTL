@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## [1.19.0] - 2026-12-16
+
+### Added
+
+- Add `cmake/LFortran.cmake` with initial compiler flags for LFortran.
+
+### Changed
+
+- Report unrecognized Fortran compilers with a fatal CMake error pointing to `README.md`.
+
 ## [1.18.0] - 2026-12-03
 
 ### Fixed

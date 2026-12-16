@@ -4,7 +4,7 @@ if (COMMAND cmake_policy)
 endif (COMMAND cmake_policy)
 
 project (GFTL
-  VERSION 1.18.0
+  VERSION 1.19.0
   LANGUAGES NONE)
 
 if (CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
@@ -51,6 +51,9 @@ if (CMAKE_Fortran_COMPILER)
     
     set (CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${GFTL_SOURCE_DIR}/cmake")
     include (${CMAKE_Fortran_COMPILER_ID} RESULT_VARIABLE found)
+    if (NOT found)
+      message (FATAL_ERROR "Unrecognized Fortran compiler (${CMAKE_Fortran_COMPILER_ID}). See README.md for supported compilers.")
+    endif ()
     if (WIN32)
       add_compile_definitions(_WIN32)
     endif()
