@@ -124,7 +124,8 @@
 
       procedure :: count => __MANGLE(count)
       procedure :: deep_copy => __MANGLE(deep_copy)
-#ifndef  __gftl_map_use_default_assignment
+      ! ifx 2026.3 corrupts enclosing-type copies when a component has defined assignment(=); v2 nodes hold no pointers.
+#if !defined(__gftl_map_use_default_assignment) && !defined(__INTEL_LLVM_COMPILER)
       generic :: assignment(=) => deep_copy
 #endif
 !#ifdef _DUMP_MAP
