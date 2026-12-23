@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Fixed
+
+- v2 Set/Map: disable `generic :: assignment(=) => deep_copy` when
+  `__INTEL_LLVM_COMPILER` is defined to work around an `ifx 2026.3` bug
+  where defined assignment on a component corrupts copies of sibling
+  allocatable components in enclosing derived types. Because v2 Set/Map
+  nodes hold no raw parent pointers, intrinsic assignment is already a
+  valid deep copy, and explicit `deep_copy()` remains available.
+
 ## [1.19.0] - 2026-12-16
 
 ### Added
