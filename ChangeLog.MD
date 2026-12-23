@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [1.19.1] - 2026-12-23
+
 ### Fixed
 
 - v2 Set/Map: disable `generic :: assignment(=) => deep_copy` when
