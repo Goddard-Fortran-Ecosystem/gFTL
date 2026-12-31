@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Fixed
+
+- v2 Set/Map/OrderedMap: mark `has_child` and `get_child` in
+  `include/v2/set/node_procedures.inc` with `!DIR$ ATTRIBUTES NOINLINE`
+  when `__INTEL_LLVM_COMPILER` is defined to work around an `ifx 2026.0+`
+  internal compiler error (segfault) when inlining those functions under
+  optimization (`-O3` on `ifx 2026.0`/`2026.1`, `-O2`/`-O3` on `ifx 2026.3`,
+  and `-O3 -fiopenmp`).
+
 ## [1.19.1] - 2026-12-23
 
 ### Fixed
