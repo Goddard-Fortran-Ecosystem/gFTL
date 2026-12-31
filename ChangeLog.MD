@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [1.19.2] - 2026-12-31
+
 ### Fixed
 
 - v2 Set/Map/OrderedMap: mark `has_child` and `get_child` in
