@@ -19,6 +19,10 @@
    logical function __MANGLE(has_child)(this, side) result(has_child)
       class(__set_node), intent(in) :: this
       integer, intent(in) :: side
+      ! ifx 2026.0+ ICEs when inlining has_child/get_child at -O2/-O3 (with -fiopenmp for has_child).
+#if defined(__INTEL_LLVM_COMPILER)
+      !DIR$ ATTRIBUTES NOINLINE :: __MANGLE(has_child)
+#endif
 
       if (side ==__LEFT) has_child = allocated(this%left)
       if (side == __RIGHT) has_child = allocated(this%right)
@@ -32,6 +36,10 @@
       type(__set_node), pointer :: child
       class(__set_node), target, intent(in) :: this
       integer, intent(in) :: side
+      ! ifx 2026.0+ ICEs when inlining get_child at -O2/-O3.
+#if defined(__INTEL_LLVM_COMPILER)
+      !DIR$ ATTRIBUTES NOINLINE :: __MANGLE(get_child)
+#endif
 
       if (side == __LEFT) then
          if (allocated(this%left)) then
